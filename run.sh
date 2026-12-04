@@ -7,7 +7,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 for f in Consensus.hs my-kernel.cabal cabal.project bin/Clash.hs \
-         sim/wrapper.sv sim/tb.sv sim/run_sim.sh sim/check_dump.py sim/model.py sim/test_quat.py; do
+         sim/wrapper.sv sim/tb.sv sim/run_sim.sh sim/check_dump.py sim/model.py sim/test_quat.py \
+         sim/model2.py sim/check_chip.py sim/tb_file.sv sim/tb_top.sv sim/pll_sim.v sim/bench_check.py \
+         sim/run_bench_sim.sh fpga/fpga_top.v; do
   [ -f "$f" ] || { echo "ERROR: missing $f (unzip the whole repo and run from its folder)"; exit 1; }
 done
 
@@ -59,6 +61,13 @@ python3 sim/test_quat.py | sed 's/^/MODEL quaternion product: /' || FAIL=1
 run makerchip_bundle.sv consensus
 [ "$HAVE_POSE" = 1 ] && run makerchip_pose_bundle.sv pose_engine pose
 [ "$HAVE_CHIP" = 1 ] && run makerchip_chip_bundle.sv chip chip
+if [ "$HAVE_CHIP" = 1 ] && command -v verilator >/dev/null 2>&1; then
+  # file-driven bit-exactness vs the Python model, with clock-enable gating and async resets
+  python3 sim/check_chip.py systemverilog/MasterChip.topEntity/chip_types.sv \
+          systemverilog/MasterChip.topEntity/chip.sv | sed 's/^/SIM chip file-driven: /' || FAIL=1
+  # the whole FPGA top: stimulus engine + chip + UART, decoded like a PC would
+  rc=0; bash sim/run_bench_sim.sh || rc=$?; [ "$rc" -eq 1 ] && FAIL=1
+fi
 
 echo
 echo "Bundles written (each can also be pasted into https://www.makerchip.com/ide):"
